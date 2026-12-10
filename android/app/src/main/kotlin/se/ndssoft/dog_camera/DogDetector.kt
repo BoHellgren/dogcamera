@@ -26,6 +26,7 @@ class DogDetector(context: Context, messenger: BinaryMessenger) {
     private var detector: ObjectDetector? = null
     private var delegate = Delegate.GPU
     private val breeds = BreedClassifier(this.context)
+    private val possibleDog = setOf("dog", "cat", "bear", "teddy bear", "sheep")
 
     // Creation, inference and disposal must share a thread for the GPU delegate.
     private fun createDetector(): ObjectDetector = ObjectDetector.createFromOptions(context,
@@ -114,14 +115,20 @@ class DogDetector(context: Context, messenger: BinaryMessenger) {
                 detector!!.detect(image)
             }
             val inferenceMs = SystemClock.elapsedRealtime() - inferenceStart
-            val dog = detections.detections().filter { detection ->
-                detection.categories().any { it.categoryName() == "dog" }
-            }.sortedByDescending { detection ->
-                detection.categories().filter { it.categoryName() == "dog" }
-                    .maxOf { it.score() }
-            }.take(5).maxByOrNull {
-                it.boundingBox().width() * it.boundingBox().height()
+            // All returned categories already pass the detector's 0.25 threshold.
+            // Prefer dogs; otherwise reuse similar-animal detections as candidates.
+            val candidates = detections.detections().mapNotNull { detection ->
+                val category = detection.categories()
+                    .filter { it.categoryName() in possibleDog }
+                    .maxByOrNull { it.score() }
+                category?.let { detection to it }
             }
+            val dogs = candidates.filter { it.second.categoryName() == "dog" }
+            val dog = dogs.ifEmpty { candidates }
+                .sortedByDescending { it.second.score() }
+                .take(5).maxByOrNull { (detection, _) ->
+                    detection.boundingBox().width() * detection.boundingBox().height()
+                }?.first
             val result = mutableMapOf<String, Any>("width" to upright.width, "height" to upright.height)
             result["delegate"] = delegate.name
             result["preparationMs"] = inferenceStart - preparationStart

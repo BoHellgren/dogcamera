@@ -5,12 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 class SettingsPhotos extends PhotoStore {
   bool sound = true;
-  final openedLinks = <String>[];
-  @override
-  Future<void> openWebLink(String url) async {
-    openedLinks.add(url);
-  }
-
   @override
   Future<bool> shutterSoundEnabled() async => sound;
   @override
@@ -20,21 +14,6 @@ class SettingsPhotos extends PhotoStore {
 }
 
 void main() {
-  testWidgets('Sound credit opens source and license links', (tester) async {
-    final photos = SettingsPhotos();
-    await tester.pumpWidget(MaterialApp(home: SettingsScreen(photos: photos)));
-    await tester.pumpAndSettle();
-    for (final label in ['Freesound', 'CC BY 4.0']) {
-      await tester.ensureVisible(find.text(label));
-      await tester.tap(find.text(label));
-      await tester.pumpAndSettle();
-    }
-    expect(photos.openedLinks, [
-      'https://freesound.org/people/Snapper4298/sounds/178186/',
-      'https://creativecommons.org/licenses/by/4.0/',
-    ]);
-  });
-
   testWidgets('Sound choice is saved and restored when settings reopen', (
     tester,
   ) async {
@@ -47,18 +26,12 @@ void main() {
     }
 
     await open();
-    expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-      isTrue,
-    );
-    await tester.tap(find.byType(SwitchListTile));
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(photos.sound, isFalse);
     await tester.pumpWidget(const SizedBox());
     await open();
-    expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-      isFalse,
-    );
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
   });
 }

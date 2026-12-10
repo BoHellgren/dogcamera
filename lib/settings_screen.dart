@@ -42,21 +42,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _openLink(String url) async {
-    try {
-      await widget.photos.openWebLink(url);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Could not open the link. Check that a browser is installed.',
-          ),
-        ),
-      );
-    }
-  }
-
   Future<void> _setSound(bool sound) async {
     setState(() => _saving = true);
     try {
@@ -96,17 +81,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
-          SwitchListTile(
-            title: const Text('Shutter sound'),
-            subtitle: const Text('Play a sound when taking a photo.'),
-            value: _sound ?? true,
-            onChanged: _sound == null || _saving ? null : _setSound,
-          ),
-          if (_error != null) ...[
-            Text(_error!),
-            if (_sound == null)
-              TextButton(onPressed: _load, child: const Text('Try again')),
-          ],
           const Divider(height: 32),
           const Text(
             'About breed identification',
@@ -115,32 +89,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 12),
           const Text(recognitionInfo),
           const Divider(height: 32),
-          const Text(
-            'Sound credit',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Shutter sound'),
+            subtitle: const Text('Play a sound when taking a photo.'),
+            onTap: _sound == null || _saving ? null : () => _setSound(!_sound!),
+            trailing: Transform.scale(
+              scale: 0.8,
+              alignment: Alignment.centerRight,
+              child: Switch(
+                value: _sound ?? true,
+                onChanged: _sound == null || _saving ? null : _setSound,
+              ),
+            ),
           ),
+          if (_error != null) ...[
+            Text(_error!),
+            if (_sound == null)
+              TextButton(onPressed: _load, child: const Text('Try again')),
+          ],
           const SizedBox(height: 12),
           const Text(
             'Shutter sound: "camera click_NIKON.wav" by Snapper4298, '
             'from Freesound. Licensed under Creative Commons Attribution '
-            '4.0 International (CC BY 4.0). '
-            'Renamed to shutter.wav; audio unchanged.',
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton(
-                onPressed: () => _openLink(
-                  'https://freesound.org/people/Snapper4298/sounds/178186/',
-                ),
-                child: const Text('Freesound'),
-              ),
-              TextButton(
-                onPressed: () =>
-                    _openLink('https://creativecommons.org/licenses/by/4.0/'),
-                child: const Text('CC BY 4.0'),
-              ),
-            ],
+            '4.0 International (CC BY 4.0).',
           ),
         ],
       ),

@@ -187,3 +187,5 @@ adb -s DEVICE_ID shell dumpsys package se.ndssoft.dog_camera
 In the package information, inspect `lastUpdateTime`. For obfuscated crash logs, compare the `r8-map-id` with `pg_map_id` in `build/app/outputs/mapping/release/mapping.txt`. The effective R8 rules are recorded in the adjacent `configuration.txt`. A different mapping ID indicates that the crash and the local mapping file come from different builds; also check log timestamps because Logcat retains earlier crashes.
 
 Before publishing, test live detection and breed classification, saved-photo analysis, photo saving, Wikipedia, and camera recovery in the newly installed release APK.
+
+The source code is available for noncommercial use under the PolyForm Noncommercial License 1.0.0. For commercial licensing inquiries, please contact the author.

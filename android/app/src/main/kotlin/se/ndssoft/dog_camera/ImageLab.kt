@@ -5,6 +5,7 @@ import android.graphics.*
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.Log
 import androidx.exifinterface.media.ExifInterface
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
@@ -16,6 +17,8 @@ import java.io.File
 
 /** Still-image work runs on the photo worker while the live camera is paused. */
 object ImageLab {
+    private const val TAG = "DogImageTest"
+    private const val DOG_THRESHOLD = 0.20f
     // MPImage.close() recycles the bitmap it owns. Each inference must own a
     // separate copy; the source is still needed for detection, crops and previews.
     private fun inferenceImage(bitmap: Bitmap) = BitmapImageBuilder(
@@ -76,7 +79,13 @@ object ImageLab {
     }
 
     fun test(context: Context, file: File): Map<String, Any> {
+        val metadata = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, metadata)
+        val exif = ExifInterface(file)
         val source = decode(file, 2048)
+        Log.i(TAG, "START original=${metadata.outWidth}x${metadata.outHeight}, " +
+            "EXIF rotation=${exif.rotationDegrees}, flipped=${exif.isFlipped}, " +
+            "upright=${source.width}x${source.height}, delegate=CPU, threshold=$DOG_THRESHOLD")
         try {
             val classifier = ImageClassifier.createFromOptions(context,
                 ImageClassifier.ImageClassifierOptions.builder().setBaseOptions(BaseOptions.builder()
@@ -95,12 +104,45 @@ object ImageLab {
                 val detector = ObjectDetector.createFromOptions(context,
                     ObjectDetector.ObjectDetectorOptions.builder().setBaseOptions(BaseOptions.builder()
                         .setDelegate(Delegate.CPU).setModelAssetPath("efficientdet_lite0.tflite").build())
-                        .setScoreThreshold(0.4f).setMaxResults(90).build())
+                        // Retain low-score model outputs for diagnostics; the
+                        // 0.20 acceptance threshold is applied below, before selection.
+                        .setScoreThreshold(0f).setMaxResults(90).build())
                 val input = inferenceImage(source)
-                val box = try { detector.detect(input).detections()
-                    .filter { d -> d.categories().any { it.categoryName() == "dog" } }
-                    .sortedByDescending { d -> d.categories().filter { it.categoryName() == "dog" }.maxOf { it.score() } }
-                    .take(5).maxByOrNull { it.boundingBox().width() * it.boundingBox().height() }?.boundingBox()
+                val box = try {
+                    val detections = detector.detect(input).detections()
+                    val ranked = detections.flatMap { d -> d.categories().map { c -> d to c } }
+                        .sortedByDescending { it.second.score() }
+                    Log.i(TAG, "Returned ${detections.size} detections (postprocessed model outputs, not raw logits)")
+                    ranked.take(15).forEachIndexed { index, (d, c) ->
+                        Log.i(TAG, "TOP ${index + 1}: class=${c.categoryName()}, index=${c.index()}, " +
+                            "score=${c.score()}, box=${d.boundingBox()}, " +
+                            "passesThreshold=${c.score() >= DOG_THRESHOLD}")
+                    }
+                    // The detector can mistake a dog for these visually similar classes.
+                    // Prefer an actual dog; use alternatives only when no dog passes.
+                    val possibleDog = setOf("dog", "cat", "bear", "teddy bear", "sheep")
+                    val candidates = ranked.filter { it.second.categoryName() in possibleDog }
+                    candidates.forEach { (d, c) ->
+                        Log.i(TAG, "CANDIDATE class=${c.categoryName()}, score=${c.score()}, " +
+                            "box=${d.boundingBox()}, passesThreshold=${c.score() >= DOG_THRESHOLD}")
+                    }
+                    val eligible = candidates.filter { it.second.score() >= DOG_THRESHOLD }
+                    val dogs = eligible.filter { it.second.categoryName() == "dog" }
+                    val pool = dogs.ifEmpty { eligible }
+                    val selected = pool.take(5)
+                        .maxByOrNull { (d, _) -> d.boundingBox().width() * d.boundingBox().height() }
+                    when {
+                        selected != null -> Log.i(TAG, "ACCEPT class=${selected.second.categoryName()}, " +
+                            "score=${selected.second.score()}, fallback=${dogs.isEmpty()}, " +
+                            "box=${selected.first.boundingBox()}")
+                        candidates.isEmpty() -> Log.i(TAG, "REJECT: no possible-dog category in returned outputs; " +
+                            "best class=${ranked.firstOrNull()?.second?.categoryName()}, " +
+                            "score=${ranked.firstOrNull()?.second?.score()}. " +
+                            "Absence does not prove zero probability; model postprocessing limits outputs.")
+                        else -> Log.i(TAG, "REJECT: best candidate class=${candidates.first().second.categoryName()}, " +
+                            "score=${candidates.first().second.score()} below $DOG_THRESHOLD")
+                    }
+                    selected?.first?.boundingBox()
                 } finally { input.close(); detector.close() }
                 if (box != null) {
                     val crop = BreedInput.prepare(source, box)
